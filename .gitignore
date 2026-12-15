@@ -1,11 +1,10 @@
 # Millennium plugin build output, dependencies and generated editor files
 node_modules/
-millennium-plugin/dist/
-*.star
 .millennium/
+/dist/
+.luarc.json
 
 # Test scratch files
 script/tests/drive.img
 __pycache__/
 *.pyc
-.luarc.json

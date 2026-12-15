@@ -9,16 +9,41 @@ local HOME  = os.getenv("HOME") or ""
 local STATE = HOME .. "/.local/state"
 local LOG   = STATE .. "/steam-prefixes-plugin.log"
 local PID   = STATE .. "/steam-prefixes-plugin.pid"
+-- the plugin's own settings (only the script location; the destination lives in the timer's unit)
+local CONF  = STATE .. "/steam-prefixes-plugin.json"
 
 local DEFAULTS = {
     dest   = "~/Games/Prefixes",
     script = "~/.local/bin/steam-prefixes.py",
 }
 
+local function read_conf()
+    local f = io.open(CONF, "r")
+    if not f then return {} end
+    local text = f:read("*a")
+    f:close()
+    local ok, t = pcall(json.decode, text or "")
+    if ok and type(t) == "table" then return t end
+    return {}
+end
+
 local function setting(key)
-    local v = millennium.config.get(key)
+    local v = read_conf()[key]
     if type(v) ~= "string" or v == "" then v = DEFAULTS[key] end
     return v
+end
+
+-- write to a temporary file, then rename, so a crash never leaves a half-written file
+local function set_setting(key, value)
+    local t = read_conf()
+    t[key] = value
+    os.execute("mkdir -p '" .. STATE:gsub("'", "'\\''") .. "'")
+    local tmp = CONF .. ".tmp"
+    local f = io.open(tmp, "w")
+    if not f then return false end
+    f:write(json.encode(t))
+    f:close()
+    return os.rename(tmp, CONF)
 end
 
 local function expand(p)
@@ -109,7 +134,9 @@ local function run_script(args)
     return code == 0, out
 end
 
----@ffi
+-- Functions called from the frontend are globals. Millennium passes the
+-- frontend's named arguments in alphabetical order, hence the a_, b_ names there.
+
 ---Current settings, whether the script was found, and whether the timer is set up.
 ---@return string
 function get_settings()
@@ -122,7 +149,6 @@ function get_settings()
     })
 end
 
----@ffi
 ---Save the script location and the destination. A new destination is applied
 ---through `steam-prefixes.py <dest> --install`, which points the timer at it too.
 ---Nothing changes if the script refuses the folder.
@@ -142,7 +168,7 @@ function save_settings(dest, script)
     if is_running() then
         return json.encode({ ok = false, message = "A run is in progress. Try again when it finishes." })
     end
-    millennium.config.set("script", script)
+    set_setting("script", script)
 
     local timer = timer_dest()
     if timer and timer == expand(dest) then
@@ -152,11 +178,10 @@ function save_settings(dest, script)
     if not ok then
         return json.encode({ ok = false, message = "Not changed. The script said:\n" .. out })
     end
-    millennium.config.set("dest", dest)
+    set_setting("dest", dest)
     return json.encode({ ok = true, message = out })
 end
 
----@ffi
 ---Start one pass of steam-prefixes.py in the background.
 ---skip_json is a JSON list of app IDs Steam reports as running or launching.
 ---With apply false the script only previews.
@@ -164,6 +189,7 @@ end
 ---@param apply boolean
 ---@return string
 function start_pass(skip_json, apply)
+    apply = apply == true or apply == "true" or apply == 1
     if is_running() then
         return json.encode({ started = false, reason = "a run is already in progress" })
     end
@@ -203,7 +229,6 @@ function start_pass(skip_json, apply)
     return json.encode({ started = true })
 end
 
----@ffi
 ---Whether a run is in progress, and the output of the last one.
 ---@return string
 function get_status()
@@ -211,7 +236,8 @@ function get_status()
 end
 
 local function on_load()
-    logger:info("Steam Prefixes loaded, Millennium " .. millennium.version())
+    local ok, version = pcall(millennium.version)
+    logger:info("Steam Prefixes loaded, Millennium " .. (ok and tostring(version) or "(unknown version)"))
     millennium.ready()
 end
 

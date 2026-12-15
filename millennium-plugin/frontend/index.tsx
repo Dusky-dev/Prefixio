@@ -1,4 +1,4 @@
-import { definePlugin, Field, TextField, DialogButton, Router } from 'millennium';
+import { callable, definePlugin, Field, TextField, DialogButton, Router } from '@steambrew/client';
 import { useEffect, useState } from 'react';
 
 // How long to wait after a game exits before moving prefixes, so Steam Cloud
@@ -9,6 +9,15 @@ const PERIODIC_MS = 15 * 60 * 1000;
 const RETRY_MS = 2 * 60 * 1000;
 // A launch counts as "in progress" until Steam lists the game as running, or this long.
 const LAUNCH_GRACE_MS = 5 * 60 * 1000;
+
+// Backend (backend/main.lua) calls. Millennium passes the arguments to Lua in
+// alphabetical order of their names, so they are prefixed a_, b_ to fix the order.
+const backend = {
+	get_settings: callable<[], string>('get_settings'),
+	get_status: callable<[], string>('get_status'),
+	save_settings: callable<[{ a_dest: string; b_script: string }], string>('save_settings'),
+	start_pass: callable<[{ a_skip_json: string; b_apply: boolean }], string>('start_pass'),
+};
 
 const log = (...a: unknown[]) => console.log('[steam-prefixes]', ...a);
 
@@ -65,7 +74,7 @@ async function runPass() {
 		schedule(RETRY_MS, `games running: ${busy.join(', ') || 'non-Steam game'}`);
 		return;
 	}
-	const reply = JSON.parse(await backend.start_pass(JSON.stringify(busy), true));
+	const reply = JSON.parse(await backend.start_pass({ a_skip_json: JSON.stringify(busy), b_apply: true }));
 	if (!reply.started) {
 		log('not started:', reply.reason);
 		if (reply.reason?.includes('in progress')) schedule(RETRY_MS, 'previous run still going');
@@ -133,7 +142,7 @@ const SettingsContent = () => {
 		setSaving(true);
 		setNote('Saving…');
 		try {
-			const reply = JSON.parse(await backend.save_settings(dest.trim(), script.trim()));
+			const reply = JSON.parse(await backend.save_settings({ a_dest: dest.trim(), b_script: script.trim() }));
 			setNote(reply.message || (reply.ok ? 'Saved.' : 'Not saved.'));
 			if (reply.ok) await load();
 		} finally {
@@ -160,7 +169,7 @@ const SettingsContent = () => {
 			setNote('A game is running. Close it first; the plugin will also run on its own after it exits.');
 			return;
 		}
-		const reply = JSON.parse(await backend.start_pass(JSON.stringify(busy), apply));
+		const reply = JSON.parse(await backend.start_pass({ a_skip_json: JSON.stringify(busy), b_apply: apply }));
 		setNote(reply.started ? (apply ? 'Moving started.' : 'Preview started.') : `Not started: ${reply.reason}`);
 	};
 
@@ -227,7 +236,6 @@ export default definePlugin(() => {
 		console.error('[steam-prefixes] could not hook Steam events', e);
 	}
 	return {
-		title: 'Steam Prefixes',
 		icon: <span>📁</span>,
 		content: <SettingsContent />,
 	};

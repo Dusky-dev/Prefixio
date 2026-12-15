@@ -13,20 +13,7 @@
     "noImplicitAny": true,
     "allowSyntheticDefaultImports": true,
     "skipLibCheck": true,
-    "resolveJsonModule": true,
-    "baseUrl": ".",
-    "typeRoots": [
-      "./.millennium/types",
-      "./node_modules/@types"
-    ],
-    "paths": {
-      "millennium": [
-        "./.millennium/lsp/ts"
-      ]
-    }
+    "resolveJsonModule": true
   },
-  "include": [
-    "**/*",
-    ".millennium/**/*.d.ts"
-  ]
+  "include": ["frontend"]
 }
