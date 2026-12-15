@@ -91,7 +91,7 @@ refuses to move anything until it is, and prints the `flatpak override` command 
 
 1. Install the script with `--install` first, as above. The plugin runs
    `~/.local/bin/steam-prefixes.py`.
-2. Build the plugin (see below), or use a prebuilt `steam-prefixes.star`.
+2. Download `steam-prefixes.star` from the [latest release](https://github.com/Dusky-dev/Prefixio/releases/latest), or build it (see below).
 3. Copy it into Millennium's plugin folder:
    ```sh
    mkdir -p ~/.local/share/millennium/plugins
@@ -113,10 +113,24 @@ Needs [Bun](https://bun.sh).
 ```sh
 cd millennium-plugin
 bun install
+mkdir -p dist
 bun run build -- --release
 ```
 
 The output is `millennium-plugin/dist/steam-prefixes.star`.
+
+### Releases
+
+GitHub Actions builds the plugin on every push and pull request. To publish a release,
+set `version` in `millennium-plugin/millennium.toml`, then push a matching tag:
+
+```sh
+git tag v1.0.0
+git push origin v1.0.0
+```
+
+The workflow checks that the tag matches the plugin version, then creates a GitHub release
+with `steam-prefixes.star` and `steam-prefixes.py` attached.
 
 ## Tests
 

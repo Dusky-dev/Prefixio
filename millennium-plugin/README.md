@@ -41,4 +41,4 @@ Disable it in Millennium settings, or delete `~/.local/share/millennium/plugins/
 Prefixes and links are left as they are.
 
 ## Build from source
-`bun install && bun run build -- --release` (output path is set in millennium.toml).
+`bun install && mkdir -p dist && bun run build -- --release` (output path is set in millennium.toml).
