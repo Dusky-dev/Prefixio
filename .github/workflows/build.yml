@@ -1,0 +1,74 @@
+name: Build
+
+# Builds the Millennium plugin on every push and pull request.
+# Pushing a tag like v1.0.0 also publishes a GitHub release with the
+# plugin (.star) and the script attached.
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Check the script compiles
+        run: python3 -m py_compile script/steam-prefixes.py
+
+      - uses: oven-sh/setup-bun@v2
+
+      - name: Build the plugin
+        working-directory: millennium-plugin
+        run: |
+          bun install --frozen-lockfile
+          mkdir -p dist
+          bun run build -- --release
+          test -s dist/steam-prefixes.star
+
+      - name: Check the tag matches the plugin version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          version=$(sed -n 's/^version *= *"\(.*\)"/\1/p' millennium-plugin/millennium.toml | head -1)
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match version $version in millennium-plugin/millennium.toml"
+            exit 1
+          fi
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: prefixio
+          path: |
+            millennium-plugin/dist/steam-prefixes.star
+            script/steam-prefixes.py
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: prefixio
+          path: out
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "Prefixio $GITHUB_REF_NAME" \
+            --generate-notes \
+            out/millennium-plugin/dist/steam-prefixes.star \
+            out/script/steam-prefixes.py
