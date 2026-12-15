@@ -235,8 +235,13 @@ export default definePlugin(() => {
 	} catch (e) {
 		console.error('[steam-prefixes] could not hook Steam events', e);
 	}
-	return {
+	// Millennium only lists a settings page for a plugin that returns all three of
+	// title, icon and content (title is missing from @steambrew/client's Plugin type,
+	// so it is built as a separate object to get past the type check).
+	const panel = {
+		title: 'Steam Prefixes',
 		icon: <span>📁</span>,
 		content: <SettingsContent />,
 	};
+	return panel;
 });
