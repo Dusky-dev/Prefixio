@@ -1,0 +1,10 @@
+{
+  "$schema": "https://raw.githubusercontent.com/SteamClientHomebrew/Millennium/main/src/sys/plugin-schema.json",
+  "name": "steam-prefixes",
+  "common_name": "Steam Prefixes",
+  "description": "Moves Proton prefixes into one folder named by game, using steam-prefixes.py, while Steam is open.",
+  "version": "1.0.0",
+  "backend": "backend",
+  "backendType": "lua",
+  "useBackend": true
+}

@@ -91,14 +91,15 @@ refuses to move anything until it is, and prints the `flatpak override` command 
 
 1. Install the script with `--install` first, as above. The plugin runs
    `~/.local/bin/steam-prefixes.py`.
-2. Download `steam-prefixes.star` from the [latest release](https://github.com/Dusky-dev/Prefixio/releases/latest), or build it (see below).
-3. Copy it into Millennium's plugin folder:
+2. Download `steam-prefixes.zip` from the [latest release](https://github.com/Dusky-dev/Prefixio/releases/latest)
+   (or build it, see below) and unpack it into Millennium's plugin folder. Plugins are plain folders there:
    ```sh
    mkdir -p ~/.local/share/millennium/plugins
-   cp steam-prefixes.star ~/.local/share/millennium/plugins/
+   unzip steam-prefixes.zip -d ~/.local/share/millennium/plugins/
    ```
-4. Restart Steam, open Millennium settings > Plugins, enable "Steam Prefixes", and let Steam reload.
-5. Open the plugin's page and press Preview.
+   You should end up with `~/.local/share/millennium/plugins/steam-prefixes/plugin.json`.
+3. Restart Steam, open Millennium settings > Plugins, enable "Steam Prefixes", and let Steam reload.
+4. Open the plugin's page and press Preview.
 
 Keep the systemd timer. The plugin works while Steam is open and the timer while it is closed,
 so together they cover both. The plugin's log is at `~/.local/state/steam-prefixes-plugin.log`.
@@ -108,21 +109,22 @@ More detail, including how the destination folder setting works, is in
 
 ### Build the plugin
 
-Needs [Bun](https://bun.sh).
+Needs [Bun](https://bun.sh). The build uses Millennium's `millennium-ttc` compiler.
 
 ```sh
 cd millennium-plugin
 bun install
-mkdir -p dist
-bun run build -- --release
+bun run build
 ```
 
-The output is `millennium-plugin/dist/steam-prefixes.star`.
+This writes the frontend to `millennium-plugin/.millennium/Dist/index.js`. To install a build
+straight from the source folder, copy or link the whole `millennium-plugin` folder to
+`~/.local/share/millennium/plugins/steam-prefixes`.
 
 ### Releases
 
 GitHub Actions builds the plugin on every push and pull request. To publish a release,
-set `version` in `millennium-plugin/millennium.toml`, then push a matching tag:
+set `version` in `millennium-plugin/plugin.json`, then push a matching tag:
 
 ```sh
 git tag v1.0.0
@@ -130,7 +132,7 @@ git push origin v1.0.0
 ```
 
 The workflow checks that the tag matches the plugin version, then creates a GitHub release
-with `steam-prefixes.star` and `steam-prefixes.py` attached.
+with `steam-prefixes.zip` (the plugin folder) and `steam-prefixes.py` attached.
 
 ## Tests
 
@@ -153,9 +155,10 @@ Everything so far has been tested against fake Steam trees, not a real Steam ins
 
 - The hardened script passes its sandbox tests but hasn't run against a real Steam library,
   real Proton games or a real Flatpak or Snap Steam.
-- The Millennium plugin builds, but hasn't been loaded in a real Steam client. Its hooks
-  (game exit, Steam start, the settings page) are written against Millennium's December 2026
-  source and haven't been seen working.
+- The Millennium plugin builds, but hasn't been loaded in a real Steam client. It targets the
+  64-bit Millennium on Linux with a Lua backend and no native code, so nothing in it is tied to
+  32-bit or 64-bit. Its hooks (game exit, Steam start, the settings page) and the way the
+  frontend passes arguments to the Lua backend haven't been seen working yet.
 - Steam Cloud behaviour after a move (the plugin waits two minutes after a game exits before moving)
   is an assumption, not something observed.
 

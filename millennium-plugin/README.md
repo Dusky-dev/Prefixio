@@ -19,8 +19,9 @@ and the timer from running at the same time.
 1. Install the hardened script first, from `../script/` (this also refreshes the timer):
    `python3 steam-prefixes.py ~/Games/Prefixes --install`
    It must end up at `~/.local/bin/steam-prefixes.py` (or set another path in the plugin's settings).
-2. Copy the plugin:
-   `mkdir -p ~/.local/share/millennium/plugins && cp steam-prefixes.star ~/.local/share/millennium/plugins/`
+2. Unpack the plugin folder from the release zip:
+   `mkdir -p ~/.local/share/millennium/plugins && unzip steam-prefixes.zip -d ~/.local/share/millennium/plugins/`
+   This gives `~/.local/share/millennium/plugins/steam-prefixes/`.
 3. Restart Steam, open Millennium settings > Plugins, enable "Steam Prefixes", and let Steam reload.
 4. Open the plugin's page and press Preview. The output appears under "Last run".
    It is also saved in `~/.local/state/steam-prefixes-plugin.log`.
@@ -37,8 +38,9 @@ so the two can't drift apart. If the script refuses the folder (for example one 
 folder and keep working; only new ones go to the new folder.
 
 ## Remove
-Disable it in Millennium settings, or delete `~/.local/share/millennium/plugins/steam-prefixes.star`.
+Disable it in Millennium settings, or delete the `~/.local/share/millennium/plugins/steam-prefixes` folder.
 Prefixes and links are left as they are.
 
 ## Build from source
-`bun install && mkdir -p dist && bun run build -- --release` (output path is set in millennium.toml).
+`bun install && bun run build`. The frontend is written to `.millennium/Dist/index.js`; the plugin folder is
+`plugin.json`, `backend/` and `.millennium/Dist/`.
