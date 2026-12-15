@@ -1,0 +1,226 @@
+-- Steam Prefixes: runs steam-prefixes.py (the same script the systemd timer uses)
+-- while Steam is open. The script does all moving, verifying and naming; this
+-- backend only starts it in the background and reports what it printed.
+local logger     = require("logger")
+local millennium = require("millennium")
+local json       = require("json")
+
+local HOME  = os.getenv("HOME") or ""
+local STATE = HOME .. "/.local/state"
+local LOG   = STATE .. "/steam-prefixes-plugin.log"
+local PID   = STATE .. "/steam-prefixes-plugin.pid"
+
+local DEFAULTS = {
+    dest   = "~/Games/Prefixes",
+    script = "~/.local/bin/steam-prefixes.py",
+}
+
+local function setting(key)
+    local v = millennium.config.get(key)
+    if type(v) ~= "string" or v == "" then v = DEFAULTS[key] end
+    return v
+end
+
+local function expand(p)
+    if p:sub(1, 2) == "~/" then return HOME .. p:sub(2) end
+    return p
+end
+
+-- single-quote for /bin/sh
+local function q(s)
+    return "'" .. tostring(s):gsub("'", "'\\''") .. "'"
+end
+
+local function read_file(path)
+    local f = io.open(path, "r")
+    if not f then return nil end
+    local s = f:read("*a")
+    f:close()
+    return s
+end
+
+local function file_exists(path)
+    local f = io.open(path, "r")
+    if f then f:close() return true end
+    return false
+end
+
+local function is_running()
+    local pid = read_file(PID)
+    pid = pid and pid:match("%d+")
+    if not pid then return false end
+    -- a finished run writes "== exit" last; this also guards against a reused PID
+    local log = read_file(LOG) or ""
+    if log:find("\n== exit %d+") then return false end
+    local r = os.execute("kill -0 " .. pid .. " 2>/dev/null")
+    return r == 0 or r == true
+end
+
+local SERVICE = HOME .. "/.config/systemd/user/steam-prefixes.service"
+
+-- The timer's service file is the one place the destination is stored, so the
+-- plugin and the timer can't disagree. Returns the dest from its ExecStart line.
+local function timer_dest()
+    local text = read_file(SERVICE)
+    if not text then return nil end
+    local line = text:match("\nExecStart=([^\n]*)")
+    if not line then return nil end
+    -- unit_quote() in the script writes "..." with \\ \" %% $$ escaped
+    local args, i = {}, 1
+    while true do
+        local open = line:find('"', i, true)
+        if not open then break end
+        local buf, j = {}, open + 1
+        while j <= #line do
+            local c = line:sub(j, j)
+            if c == "\\" then
+                buf[#buf + 1] = line:sub(j + 1, j + 1); j = j + 2
+            elseif c == '"' then
+                break
+            else
+                buf[#buf + 1] = c; j = j + 1
+            end
+        end
+        local v = table.concat(buf):gsub("%%%%", "%%"):gsub("%$%$", "$")
+        args[#args + 1] = v
+        i = j + 1
+    end
+    -- python, script, dest
+    return args[3]
+end
+
+local function current_dest()
+    return timer_dest() or expand(setting("dest"))
+end
+
+-- Run the script in the foreground (for --install), Steam's runtime variables cleared.
+local function run_script(args)
+    local script = expand(setting("script"))
+    local cmd = table.concat({
+        "env -u LD_LIBRARY_PATH -u LD_PRELOAD -u PYTHONHOME -u PYTHONPATH",
+        "PATH=/usr/local/bin:/usr/bin:/bin python3", q(script), args, "2>&1 < /dev/null; echo \"== exit $?\"",
+    }, " ")
+    local p = io.popen(cmd, "r")
+    if not p then return false, "could not start python3" end
+    local out = p:read("*a") or ""
+    p:close()
+    local code = tonumber(out:match("== exit (%d+)%s*$") or "1")
+    out = out:gsub("\n?== exit %d+%s*$", "")
+    return code == 0, out
+end
+
+---@ffi
+---Current settings, whether the script was found, and whether the timer is set up.
+---@return string
+function get_settings()
+    local script = setting("script")
+    return json.encode({
+        dest = current_dest(),
+        script = script,
+        script_found = file_exists(expand(script)),
+        timer_installed = timer_dest() ~= nil,
+    })
+end
+
+---@ffi
+---Save the script location and the destination. A new destination is applied
+---through `steam-prefixes.py <dest> --install`, which points the timer at it too.
+---Nothing changes if the script refuses the folder.
+---@param dest string
+---@param script string
+---@return string
+function save_settings(dest, script)
+    script = (script or ""):match("^%s*(.-)%s*$")
+    dest = (dest or ""):match("^%s*(.-)%s*$")
+    if script == "" then script = DEFAULTS.script end
+    if not file_exists(expand(script)) then
+        return json.encode({ ok = false, message = "steam-prefixes.py not found at " .. expand(script) })
+    end
+    if dest == "" or not (dest:sub(1, 1) == "/" or dest:sub(1, 2) == "~/") then
+        return json.encode({ ok = false, message = "Use a full path, like ~/Games/Prefixes" })
+    end
+    if is_running() then
+        return json.encode({ ok = false, message = "A run is in progress. Try again when it finishes." })
+    end
+    millennium.config.set("script", script)
+
+    local timer = timer_dest()
+    if timer and timer == expand(dest) then
+        return json.encode({ ok = true, message = "Saved." })
+    end
+    local ok, out = run_script(q(expand(dest)) .. " --install")
+    if not ok then
+        return json.encode({ ok = false, message = "Not changed. The script said:\n" .. out })
+    end
+    millennium.config.set("dest", dest)
+    return json.encode({ ok = true, message = out })
+end
+
+---@ffi
+---Start one pass of steam-prefixes.py in the background.
+---skip_json is a JSON list of app IDs Steam reports as running or launching.
+---With apply false the script only previews.
+---@param skip_json string
+---@param apply boolean
+---@return string
+function start_pass(skip_json, apply)
+    if is_running() then
+        return json.encode({ started = false, reason = "a run is already in progress" })
+    end
+    local script = expand(setting("script"))
+    if not file_exists(script) then
+        return json.encode({ started = false, reason = "script not found at " .. script })
+    end
+
+    local ok, skip = pcall(json.decode, skip_json or "[]")
+    if not ok or type(skip) ~= "table" then skip = {} end
+
+    local args = { q(script), q(current_dest()) }
+    if apply then
+        args[#args + 1] = "--apply"
+        args[#args + 1] = "--steam-open"
+    end
+    for _, id in ipairs(skip) do
+        local s = tostring(id)
+        if s:match("^%d+$") then
+            args[#args + 1] = "--skip"
+            args[#args + 1] = s
+        end
+    end
+
+    -- Steam's runtime variables can break the system Python, so clear them.
+    local cmd = table.concat({
+        "mkdir -p", q(STATE), ";",
+        "( echo \"== $(date '+%F %T') " .. (apply and "apply" or "preview") .. "\";",
+        "env -u LD_LIBRARY_PATH -u LD_PRELOAD -u PYTHONHOME -u PYTHONPATH",
+        "PATH=/usr/local/bin:/usr/bin:/bin",
+        "python3", table.concat(args, " "), ";",
+        "echo \"== exit $?\" ) >", q(LOG), "2>&1 < /dev/null &",
+        "echo $! >", q(PID),
+    }, " ")
+    os.execute(cmd)
+    logger:info("started steam-prefixes.py (" .. (apply and "apply" or "preview") .. ")")
+    return json.encode({ started = true })
+end
+
+---@ffi
+---Whether a run is in progress, and the output of the last one.
+---@return string
+function get_status()
+    return json.encode({ running = is_running(), log = read_file(LOG) or "" })
+end
+
+local function on_load()
+    logger:info("Steam Prefixes loaded, Millennium " .. millennium.version())
+    millennium.ready()
+end
+
+local function on_unload()
+    -- A run that is already going finishes on its own; the script is safe to
+    -- interrupt anyway, but we never kill it from here.
+end
+
+return {
+    on_load = on_load,
+    on_unload = on_unload,
+}

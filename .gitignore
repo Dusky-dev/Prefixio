@@ -1,0 +1,10 @@
+# Millennium plugin build output and dependencies
+node_modules/
+millennium-plugin/dist/
+*.star
+.millennium/
+
+# Test scratch files
+script/tests/drive.img
+__pycache__/
+*.pyc

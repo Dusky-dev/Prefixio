@@ -1,0 +1,21 @@
+[plugin]
+id = "steam-prefixes"
+name = "Steam Prefixes"
+version = "1.0.0"
+author = "dusky"
+description = "Moves Proton prefixes into one folder named by game, using steam-prefixes.py, while Steam is open."
+
+[assets]
+resources = ["resources/**/*"]
+
+[backend]
+entry = "backend/main.lua"
+sources = ["backend/**/*.lua"]
+
+[frontend]
+entry = "frontend/index.tsx"
+
+[compiler]
+# "auto" installs straight into Millennium's plugin folder when building on the
+# machine that has Millennium. Here it writes to dist/.
+output_path = "dist/steam-prefixes.star"
