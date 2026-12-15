@@ -124,15 +124,18 @@ straight from the source folder, copy or link the whole `millennium-plugin` fold
 ### Releases
 
 GitHub Actions builds the plugin on every push and pull request. To publish a release,
-set `version` in `millennium-plugin/plugin.json`, then push a matching tag:
+set `version` in `millennium-plugin/plugin.json`, merge that to `main`, then either push a
+matching tag:
 
 ```sh
-git tag v1.0.0
-git push origin v1.0.0
+git tag v1.0.1
+git push origin v1.0.1
 ```
 
-The workflow checks that the tag matches the plugin version, then creates a GitHub release
-with `steam-prefixes.zip` (the plugin folder) and `steam-prefixes.py` attached.
+or create a release on GitHub (Releases > Draft a new release) with a new tag such as `v1.0.1`
+on `main`. Either way the workflow checks that the tag matches the plugin version, then
+attaches `steam-prefixes.zip` (the plugin folder) and `steam-prefixes.py` to the release,
+creating it if it doesn't exist yet.
 
 ## Tests
 

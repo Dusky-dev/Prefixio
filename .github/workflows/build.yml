@@ -77,9 +77,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" \
-            --repo "$GITHUB_REPOSITORY" \
-            --title "Prefixio $GITHUB_REF_NAME" \
-            --generate-notes \
-            out/dist/steam-prefixes.zip \
-            out/script/steam-prefixes.py
+          files="out/dist/steam-prefixes.zip out/script/steam-prefixes.py"
+          # A release made by hand on GitHub for this tag gets the files attached;
+          # otherwise the release is created here.
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber $files
+          else
+            gh release create "$GITHUB_REF_NAME" \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "Prefixio $GITHUB_REF_NAME" \
+              --generate-notes \
+              $files
+          fi
