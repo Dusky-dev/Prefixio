@@ -295,6 +295,38 @@ function start_pass(skip_json, apply)
     return json.encode({ started = true })
 end
 
+-- What the plugin's own environment looks like: Steam can run plugins in a
+-- container whose /usr is not your system's, so python3 can be missing there
+-- even when your terminal has it.
+local DIAG = [[
+echo "user: $(id -un) ($(id -u))  HOME=$HOME"
+echo "PATH=$PATH"
+echo "SHELL=$SHELL"
+. /etc/os-release 2>/dev/null && echo "os seen by Steam: $PRETTY_NAME"
+[ -e /run/host ] && echo "/run/host exists (container)"
+[ -e /.flatpak-info ] && echo "/.flatpak-info exists (Flatpak)"
+env | grep -E '^(container|PRESSURE_VESSEL[A-Z_]*|STEAM_RUNTIME[A-Z_]*|SNAP|FLATPAK_ID)=' 2>/dev/null
+for f in /usr/bin/python3 /usr/local/bin/python3 /run/host/usr/bin/python3 /usr/bin/env /usr/bin/systemd-run /run/host/usr/bin/systemd-run; do
+  [ -e "$f" ] && echo "found $f" || echo "missing $f"
+done
+for c in python3 systemctl systemd-run flatpak-spawn steam-runtime-launch-client; do
+  echo "command -v $c: $(command -v $c 2>/dev/null)"
+done
+echo "/usr/bin/python3 -> $(readlink -f /usr/bin/python3 2>&1)"
+echo "/usr/bin/python3 -V: $(env -u LD_LIBRARY_PATH -u LD_PRELOAD -u PYTHONHOME -u PYTHONPATH /usr/bin/python3 -V 2>&1)"
+[ -S "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/bus" ] && echo "session bus socket: yes" || echo "session bus socket: no"
+]]
+
+---Facts about the environment the plugin runs in, for debugging.
+---@return string
+function get_diagnostics()
+    local p = sh_popen("( " .. DIAG .. " ) 2>&1")
+    if not p then return "could not run sh" end
+    local out = p:read("*a") or ""
+    p:close()
+    return out .. "python used: " .. (find_python() or "none found")
+end
+
 ---Whether a run is in progress, and the output of the last one.
 ---@return string
 function get_status()

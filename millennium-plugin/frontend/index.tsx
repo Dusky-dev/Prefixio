@@ -15,6 +15,7 @@ const LAUNCH_GRACE_MS = 5 * 60 * 1000;
 const backend = {
 	get_settings: callable<[], string>('get_settings'),
 	get_status: callable<[], string>('get_status'),
+	get_diagnostics: callable<[], string>('get_diagnostics'),
 	save_settings: callable<[{ a_dest: string; b_script: string }], string>('save_settings'),
 	start_pass: callable<[{ a_skip_json: string; b_apply: boolean }], string>('start_pass'),
 };
@@ -116,6 +117,7 @@ const SettingsContent = () => {
 	const [script, setScript] = useState('');
 	const [found, setFound] = useState(true);
 	const [pythonError, setPythonError] = useState('');
+	const [diag, setDiag] = useState('');
 	const [timerInstalled, setTimerInstalled] = useState(true);
 	const [savedDest, setSavedDest] = useState('');
 	const [status, setStatus] = useState<{ running: boolean; log: string }>({ running: false, log: '' });
@@ -223,6 +225,14 @@ const SettingsContent = () => {
 			{note && (
 				<Field childrenLayout="below">
 					<pre style={{ whiteSpace: 'pre-wrap', fontSize: '12px', margin: 0 }}>{note}</pre>
+				</Field>
+			)}
+			<Field label="Diagnostics" description="What the plugin sees from inside Steam. Useful when reporting a problem.">
+				<DialogButton onClick={async () => setDiag(await backend.get_diagnostics())}>Show</DialogButton>
+			</Field>
+			{diag && (
+				<Field childrenLayout="below">
+					<pre style={{ whiteSpace: 'pre-wrap', fontSize: '12px', margin: 0, userSelect: 'text' }}>{diag}</pre>
 				</Field>
 			)}
 			<Field label={status.running ? 'Running…' : 'Last run'} childrenLayout="below">
