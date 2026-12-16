@@ -115,6 +115,7 @@ const SettingsContent = () => {
 	const [dest, setDest] = useState('');
 	const [script, setScript] = useState('');
 	const [found, setFound] = useState(true);
+	const [pythonError, setPythonError] = useState('');
 	const [timerInstalled, setTimerInstalled] = useState(true);
 	const [savedDest, setSavedDest] = useState('');
 	const [status, setStatus] = useState<{ running: boolean; log: string }>({ running: false, log: '' });
@@ -126,6 +127,7 @@ const SettingsContent = () => {
 		setSavedDest(s.dest);
 		setScript(s.script);
 		setFound(s.script_found);
+		setPythonError(s.python_error || '');
 		setTimerInstalled(s.timer_installed);
 	};
 
@@ -175,6 +177,9 @@ const SettingsContent = () => {
 
 	return (
 		<>
+			{pythonError && (
+				<Field label="Python not found" description={pythonError} />
+			)}
 			<TextField
 				label="Prefix folder"
 				description="Shared with the systemd timer: saving a new folder re-runs the script's --install, so both use it. Prefixes already moved stay where they are and keep working; only new ones go to the new folder."
@@ -243,5 +248,6 @@ export default definePlugin(() => {
 		icon: <span>📁</span>,
 		content: <SettingsContent />,
 	};
+	log('loaded, settings page registered');
 	return panel;
 });

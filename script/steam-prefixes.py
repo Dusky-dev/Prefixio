@@ -6,7 +6,7 @@
   python3 steam-prefixes.py ~/Games/Prefixes --install # run automatically from now on
   python3 steam-prefixes.py --uninstall                # stop running automatically
 """
-import argparse, ctypes, http.client, shlex, errno, fcntl, hashlib, json, os, re, shutil, signal, stat, subprocess, sys, time
+import argparse, ctypes, http.client, shlex, errno, fcntl, hashlib, json, os, pwd, re, shutil, signal, stat, subprocess, sys, time
 import urllib.request, uuid
 from pathlib import Path
 
@@ -18,7 +18,19 @@ MARKER = ".steam-prefixes"            # shows the destination is really there (n
 SPARE = 1 << 30                       # leave at least 1 GiB free after a copy
 STEAM_PROCS = {"steam", "steam.sh", "steamwebhelper"}
 
-home = Path.home()
+def real_home():
+    """Home folder from the user database, so it is right even when HOME is unset or
+    different (systemd and Steam set it, a shell may not). HOME is only the fallback."""
+    try:
+        h = pwd.getpwuid(os.getuid()).pw_dir
+        if h and os.path.isabs(h):
+            return Path(h)
+    except (KeyError, OSError):
+        pass
+    return Path.home()
+
+
+home = real_home()
 state_dir = home / ".local/state"
 cache_file = state_dir / "steam-prefixes.json"
 lock_file = state_dir / "steam-prefixes.lock"
@@ -659,7 +671,10 @@ def unit_quote(s):
 
 
 def install(dest):
-    python = "/usr/bin/python3" if os.access("/usr/bin/python3", os.X_OK) else sys.executable
+    # A stable path for the timer: /usr/bin/python3, else python3 on PATH (on NixOS a
+    # profile link such as /run/current-system/sw/bin/python3), else this interpreter.
+    python = ("/usr/bin/python3" if os.access("/usr/bin/python3", os.X_OK)
+              else shutil.which("python3") or sys.executable)
     if Path(__file__).resolve() != installed.resolve():
         installed.parent.mkdir(parents=True, exist_ok=True)
         tmp = installed.with_name(f".{installed.name}.tmp")

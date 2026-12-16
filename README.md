@@ -90,7 +90,10 @@ refuses to move anything until it is, and prints the `flatpak override` command 
 ## Install the Millennium plugin
 
 1. Install the script with `--install` first, as above. The plugin runs
-   `~/.local/bin/steam-prefixes.py`.
+   `~/.local/bin/steam-prefixes.py` in your real home folder (taken from the user database, so a
+   moved or symlinked `~/.steam` doesn't matter). The plugin looks for `python3` in Steam's PATH, your
+   login shell's PATH, `/usr/bin`, `/usr/local/bin`, `/run/current-system/sw/bin` (NixOS) and
+   `~/.nix-profile/bin`. If it finds none, its settings page says so.
 2. Download `steam-prefixes.zip` from the [latest release](https://github.com/Dusky-dev/Prefixio/releases/latest)
    (or build it, see below) and unpack it into Millennium's plugin folder. Plugins are plain folders there:
    ```sh
@@ -128,11 +131,11 @@ set `version` in `millennium-plugin/plugin.json`, merge that to `main`, then eit
 matching tag:
 
 ```sh
-git tag v1.0.2
-git push origin v1.0.2
+git tag v1.0.3
+git push origin v1.0.3
 ```
 
-or create a release on GitHub (Releases > Draft a new release) with a new tag such as `v1.0.2`
+or create a release on GitHub (Releases > Draft a new release) with a new tag such as `v1.0.3`
 on `main`. Either way the workflow checks that the tag matches the plugin version, then
 attaches `steam-prefixes.zip` (the plugin folder) and `steam-prefixes.py` to the release,
 creating it if it doesn't exist yet.
