@@ -5,19 +5,84 @@ local logger     = require("logger")
 local millennium = require("millennium")
 local json       = require("json")
 
--- Steam can start plugins with a cut-down PATH, so every shell command gets
--- Steam's PATH plus the usual system folders (NixOS's included).
+-- Single-quote for /bin/sh.
+local function q(s)
+    return "'" .. tostring(s):gsub("'", "'\\''") .. "'"
+end
+
+-- Commands for the container itself (mkdir, kill) get the usual system folders.
 local PATH_FIX = 'export PATH="${PATH:+$PATH:}/usr/local/bin:/usr/bin:/bin:/run/current-system/sw/bin"; '
 local function sh_popen(cmd) return io.popen(PATH_FIX .. cmd, "r") end
 local function sh_execute(cmd) return os.execute(PATH_FIX .. cmd) end
 
--- The real home folder from the user database, so it is right even if HOME is
--- missing or odd inside Steam. HOME is only the fallback.
+local function sh_read(cmd)
+    local p = sh_popen(cmd)
+    if not p then return "" end
+    local out = p:read("*a") or ""
+    p:close()
+    return out
+end
+
+-- Steam (steamrt3) runs its client, and so this plugin, inside a pressure-vessel
+-- container. The container has no python3 and its HOME is not your home, so the
+-- script is run on your system instead, through the launcher Steam itself uses
+-- for games: steam-runtime-launch-client --alongside-steam. Outside a container
+-- (older Steam), commands just run here.
+local LAUNCH = ""
+do
+    local found = sh_read([[
+if [ -e /run/host ] || [ -n "$container" ]; then
+  if command -v steam-runtime-launch-client >/dev/null 2>&1; then
+    echo "steam-runtime-launch-client --alongside-steam --"
+  elif [ -e /.flatpak-info ] && command -v flatpak-spawn >/dev/null 2>&1; then
+    echo "flatpak-spawn --host"
+  fi
+fi]]):match("[^\n]+")
+    if found then LAUNCH = found .. " " end
+end
+
+-- Runs first on your system for every command: your real home folder from the
+-- user database (Steam sets HOME to ~/.config/steam), a PATH with the usual
+-- folders, Steam's runtime variables removed, and the first Python 3.9+ found.
+local HOST_PRELUDE = [[
+h=$(getent passwd "$(id -u)" 2>/dev/null | cut -d: -f6)
+[ -n "$h" ] && [ -d "$h" ] && export HOME="$h"
+export PATH="${PATH:+$PATH:}/usr/local/bin:/usr/bin:/bin:/run/current-system/sw/bin:$HOME/.nix-profile/bin:/etc/profiles/per-user/$(id -un)/bin"
+unset LD_LIBRARY_PATH LD_PRELOAD PYTHONHOME PYTHONPATH
+ok_py() { [ -n "$1" ] && [ -x "$1" ] && "$1" -c 'import sys; sys.exit(sys.version_info < (3, 9))' 2>/dev/null; }
+py=
+for p in /usr/bin/python3 /usr/local/bin/python3 /run/current-system/sw/bin/python3 "$HOME/.nix-profile/bin/python3" "/etc/profiles/per-user/$(id -un)/bin/python3" "$(command -v python3 2>/dev/null)"; do
+  if ok_py "$p"; then py=$p; break; fi
+done
+if [ -z "$py" ]; then
+  p=$(getent passwd "$(id -u)" | cut -d: -f7)
+  p=$("${p:-/bin/sh}" -lc 'command -v python3' </dev/null 2>/dev/null | tail -n 1)
+  ok_py "$p" && py=$p
+fi
+]]
+
+-- A shell command line that runs `body` on your system, with "$@" set to args
+-- (already quoted).
+local function host_cmd(body, args)
+    return LAUNCH .. "/bin/sh -c " .. q(HOST_PRELUDE .. body) .. " prefixio " .. (args or "")
+end
+
+local NO_PYTHON = "python3 (3.9 or newer) was not found on your system "
+    .. "(looked in /usr/bin, /usr/local/bin, NixOS profiles, PATH and your login shell's PATH). "
+    .. "Install Python 3, then press Save or restart Steam."
+
+-- Runs the script with the Python found on your system, or says none was found.
+local RUN_PY = [[
+if [ -z "$py" ]; then echo "PREFIXIO_NO_PYTHON"; exit 127; fi
+exec "$py" "$@"
+]]
+
+-- Your home folder as your system sees it; the container's HOME is ~/.config/steam.
 local function real_home()
-    local p = sh_popen('getent passwd "$(id -u)" 2>/dev/null | cut -d: -f6')
-    local h = p and p:read("*l")
-    if p then p:close() end
-    if h and h:sub(1, 1) == "/" then return h end
+    local h = sh_read("timeout 20 " .. host_cmd('printf "%s\\n" "$HOME"') .. " 2>/dev/null"):match("(/[^\n]*)")
+    if h then return h end
+    h = sh_read('getent passwd "$(id -u)" 2>/dev/null | cut -d: -f6'):match("(/[^\n]*)")
+    if h and not h:find("/%.config/steam$") then return h end
     return os.getenv("HOME") or ""
 end
 
@@ -67,11 +132,6 @@ end
 local function expand(p)
     if p:sub(1, 2) == "~/" then return HOME .. p:sub(2) end
     return p
-end
-
--- single-quote for /bin/sh
-local function q(s)
-    return "'" .. tostring(s):gsub("'", "'\\''") .. "'"
 end
 
 local function read_file(path)
@@ -136,61 +196,26 @@ local function current_dest()
     return timer_dest() or expand(setting("dest"))
 end
 
--- Steam's runtime variables can break the system Python, so they are cleared.
--- (PATH comes from PATH_FIX, so the script can still find systemctl.)
-local ENV = "env -u LD_LIBRARY_PATH -u LD_PRELOAD -u PYTHONHOME -u PYTHONPATH HOME=" .. q(HOME)
-
--- Steam's PATH can be cut down, so python3 is looked for in several places:
--- Steam's PATH, your login shell's PATH, then the usual install locations.
--- Only a Python 3.9 or newer counts. Returns the path, or nil.
-local PYTHON_CHECK = "import sys; sys.exit(sys.version_info < (3, 9))"
+-- Which Python the script runs with, for the settings page. nil if none.
 local python_path
 local function find_python()
-    if python_path and file_exists(python_path) then return python_path end
-    local candidates = table.concat({
-        '"$(command -v python3 2>/dev/null)"',
-        '"$("${SHELL:-/bin/sh}" -lc \'command -v python3\' 2>/dev/null </dev/null | tail -n 1)"',
-        "/usr/bin/python3 /usr/local/bin/python3 /bin/python3",
-        "/run/current-system/sw/bin/python3",
-        q(HOME .. "/.nix-profile/bin/python3"),
-        '"/etc/profiles/per-user/$(id -un)/bin/python3"',
-        q(HOME .. "/.local/bin/python3"),
-        '"$(command -v python 2>/dev/null)"',
-    }, " ")
-    local cmd = ENV .. " sh -c " .. q(
-        "for p in " .. candidates .. "; do "
-        .. "[ -n \"$p\" ] && [ -x \"$p\" ] && \"$p\" -c '" .. PYTHON_CHECK .. "' 2>/dev/null "
-        .. "&& { echo \"$p\"; exit 0; }; done; exit 1")
-    local p = sh_popen(cmd)
-    if not p then return nil end
-    local found = p:read("*l")
-    p:close()
-    if found and found:sub(1, 1) == "/" then
+    if python_path then return python_path end
+    local found = sh_read(host_cmd('[ -n "$py" ] && echo "$py"') .. " 2>/dev/null < /dev/null"):match("(/[^\n]*)")
+    if found then
         python_path = found
         logger:info("using Python at " .. found)
-        return found
     end
-    return nil
+    return found
 end
-
-local NO_PYTHON = "python3 (3.9 or newer) was not found in Steam's PATH, your login shell's PATH, "
-    .. "/usr/bin, /usr/local/bin, /run/current-system/sw/bin or ~/.nix-profile/bin. "
-    .. "Install Python 3, then restart Steam."
 
 -- Run the script in the foreground (for --install).
 local function run_script(args)
     local script = expand(setting("script"))
-    local python = find_python()
-    if not python then return false, NO_PYTHON end
-    local cmd = table.concat({
-        ENV, q(python), q(script), args, "2>&1 < /dev/null; echo \"== exit $?\"",
-    }, " ")
-    local p = sh_popen(cmd)
-    if not p then return false, "could not start " .. python end
-    local out = p:read("*a") or ""
-    p:close()
+    local out = sh_read(host_cmd(RUN_PY, q(script) .. " " .. args)
+        .. " 2>&1 < /dev/null; echo \"== exit $?\"")
     local code = tonumber(out:match("== exit (%d+)%s*$") or "1")
     out = out:gsub("\n?== exit %d+%s*$", "")
+    if out:find("PREFIXIO_NO_PYTHON") then return false, NO_PYTHON end
     return code == 0, out
 end
 
@@ -261,8 +286,7 @@ function start_pass(skip_json, apply)
         return json.encode({ started = false, reason = "script not found at " .. script })
     end
 
-    local python = find_python()
-    if not python then
+    if not find_python() then
         logger:info(NO_PYTHON)
         return json.encode({ started = false, reason = NO_PYTHON })
     end
@@ -286,7 +310,7 @@ function start_pass(skip_json, apply)
     local cmd = table.concat({
         "mkdir -p", q(STATE), ";",
         "( echo \"== $(date '+%F %T') " .. (apply and "apply" or "preview") .. "\";",
-        ENV, q(python), table.concat(args, " "), ";",
+        host_cmd(RUN_PY, table.concat(args, " ")), ";",
         "echo \"== exit $?\" ) >", q(LOG), "2>&1 < /dev/null &",
         "echo $! >", q(PID),
     }, " ")
@@ -320,17 +344,23 @@ echo "/usr/bin/python3 -V: $(env -u LD_LIBRARY_PATH -u LD_PRELOAD -u PYTHONHOME 
 ---Facts about the environment the plugin runs in, for debugging.
 ---@return string
 function get_diagnostics()
-    local p = sh_popen("( " .. DIAG .. " ) 2>&1")
-    if not p then return "could not run sh" end
-    local out = p:read("*a") or ""
-    p:close()
-    return out .. "python used: " .. (find_python() or "none found")
+    local here = sh_read("( " .. DIAG .. " ) 2>&1")
+    local host = sh_read(host_cmd([[
+echo "user: $(id -un)  HOME=$HOME"
+. /etc/os-release 2>/dev/null && echo "os: $PRETTY_NAME"
+echo "python: ${py:-none found}"
+echo "systemctl: $(command -v systemctl)"
+]]) .. " 2>&1 < /dev/null")
+    return "== inside Steam\n" .. here
+        .. "\n== on your system (via " .. (LAUNCH ~= "" and LAUNCH or "no launcher, run directly") .. ")\n" .. host
+        .. "\nplugin home: " .. HOME
 end
 
 ---Whether a run is in progress, and the output of the last one.
 ---@return string
 function get_status()
-    return json.encode({ running = is_running(), log = read_file(LOG) or "" })
+    local log = (read_file(LOG) or ""):gsub("PREFIXIO_NO_PYTHON", NO_PYTHON)
+    return json.encode({ running = is_running(), log = log })
 end
 
 local function on_load()

@@ -3,7 +3,7 @@
   "name": "steam-prefixes",
   "common_name": "Steam Prefixes",
   "description": "Moves Proton prefixes into one folder named by game, using steam-prefixes.py, while Steam is open.",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "backend": "backend",
   "backendType": "lua",
   "useBackend": true
